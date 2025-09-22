@@ -4,7 +4,9 @@ from typing import Dict, List
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -21,19 +23,12 @@ DB_NAME = os.getenv("DB_NAME")
 DATABASE_URL = (
     f"mysql+pymysql://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}?charset=utf8mb4"
 )
-
 # Create a single engine; pool_pre_ping avoids stale connections
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
-
 app = FastAPI(title="Student Records API")
 
-
-@app.get("/")
-def read_root() -> Dict[str, str]:
-    """
-    Root endpoint to verify the API is running.
-    """
-    return {"message": "Student Records API is running."}
+# Point to the ./templates folder
+templates = Jinja2Templates(directory="templates")
 
 
 @app.get("/students")
@@ -52,10 +47,30 @@ def get_students() -> List[Dict]:
             )
             return [dict(r) for r in rows]
     except SQLAlchemyError as e:
-        # In a student assignment, a simple 500 is fine
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# NEW: HTML page
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request):
+    try:
+        with engine.connect() as conn:
+            rows = (
+                conn.execute(
+                    text("SELECT id, name, age, email FROM students ORDER BY id;")
+                )
+                .mappings()
+                .all()
+            )
+            students = [dict(r) for r in rows]
+    except SQLAlchemyError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    return templates.TemplateResponse(
+        "index.html", {"request": request, "students": students}
+    )
+
+
 if __name__ == "__main__":
-    # Run with:  python main.py
+    # Run with: python main.py
     uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
